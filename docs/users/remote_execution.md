@@ -74,3 +74,46 @@ as follows:
 - `remote_execution_properties` - other additional properties.
   - If the RE engine requires a container image, this can be done by setting
     `container-image` to an image URL, as is done in the example above.
+
+## Remote caching without remote execution
+
+You can use [bazel-remote](https://github.com/buchgr/bazel-remote) to share
+build results while running cache misses locally. For a local trial, start
+the cache server on loopback:
+
+```sh
+bazel-remote --dir ./buck2-cache --max_size 1 \
+  --http_address 127.0.0.1:8080 --grpc_address 127.0.0.1:9092
+```
+
+Point Buck2 at the gRPC listener in `.buckconfig`:
+
+```ini
+[buck2_re_client]
+engine_address = grpc://127.0.0.1:9092
+action_cache_address = grpc://127.0.0.1:9092
+cas_address = grpc://127.0.0.1:9092
+tls = false
+```
+
+Buck2 uses `engine_address` to check server capabilities even in cache-only
+mode. The example uses plaintext gRPC on loopback. For a shared server, use
+TLS and configure access controls for the cache.
+
+In your registered execution platform, set its `CommandExecutorConfig` to
+run locally and read from the remote cache:
+
+```python
+CommandExecutorConfig(
+    local_enabled = True,
+    remote_enabled = False,
+    remote_cache_enabled = True,
+    allow_cache_uploads = True,
+)
+```
+
+`allow_cache_uploads` lets eligible actions populate the cache. To verify the
+setup, build a target with an action that allows cache uploads, then build it
+again after cleaning its local outputs with `buck2 clean`. Inspect the
+cached-command count in the build summary or run `buck2 log what-ran` to see
+which actions used the cache.
