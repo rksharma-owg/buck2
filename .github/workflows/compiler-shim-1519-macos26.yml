@@ -1,0 +1,49 @@
+name: Buck2 1519 macOS 26 shim check
+on:
+  push:
+    branches: [ci/1519-macos26-check]
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  shim:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 09a7bfe5c9bf20408b574695ac0459cb171e8037
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify candidate and baseline
+        shell: bash
+        run: |
+          test "$(uname -m)" = arm64
+          sw_vers
+          git log -2 --format='%H %s'
+          test "$(git rev-parse HEAD)" = 09a7bfe5c9bf20408b574695ac0459cb171e8037
+          test "$(git rev-parse HEAD^)" = 93040510de38656a29357dbac66cfd81f36da0ab
+      - name: Run baseline shim tests
+        shell: bash
+        run: |
+          git worktree add --detach ../buck2-1519-baseline HEAD^
+          python -B -m unittest discover -s ../buck2-1519-baseline/prelude/rust/tools -p '*_test.py' -v
+      - name: Run candidate shim tests
+        shell: bash
+        run: |
+          python --version
+          python -B -m unittest discover -s prelude/rust/tools -p '*_test.py' -v
+      - name: Compile a C source through the shim
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          clang --version
+          probe_dir=$(mktemp -d)
+          mkdir "$probe_dir/build script"
+          printf 'int answer(void) { return 42; }\n' > "$probe_dir/build script/probe.c"
+          python -B prelude/rust/tools/from_any_dir.py --cwd "$probe_dir/build script" clang -c probe.c -o probe.o
+          test -s "$probe_dir/build script/probe.o"
