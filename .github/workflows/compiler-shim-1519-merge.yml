@@ -1,0 +1,35 @@
+name: Buck2 1519 updated base
+on:
+  push:
+    branches: [ci/1519-merge-6befeb0]
+permissions:
+  contents: read
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 4985a7f1353c7d95fbfd431d69ac742d15d7b6d4
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify integrated tree
+        run: |
+          git log -1 --format='%H %P'
+          test "$(git rev-parse HEAD)" = 4985a7f1353c7d95fbfd431d69ac742d15d7b6d4
+          test "$(git rev-parse HEAD^1)" = 6befeb01111d23ba7e81bc5d2fdc1cc7cbca2740
+          test "$(git rev-parse HEAD^2)" = 09a7bfe5c9bf20408b574695ac0459cb171e8037
+          test "$(git rev-parse 'HEAD^{tree}')" = ace2377936f7feb569359c38ccaf6db934f7aeea
+          git diff HEAD^1 HEAD --check
+      - name: Test the compiler shim
+        run: |
+          python3 --version
+          python3 -B -m unittest discover -s prelude/rust/tools -p '*_test.py' -v
+          probe_dir=$(mktemp -d)
+          printf 'int answer(void) { return 42; }\n' > "$probe_dir/probe.c"
+          python3 -B prelude/rust/tools/from_any_dir.py --cwd "$probe_dir" clang -c probe.c -o probe.o
+          test -s "$probe_dir/probe.o"
+      - uses: ./.github/actions/setup_rust_toolchain
+      - name: Check formatting on integrated tree
+        run: python3 fmt.py --check
