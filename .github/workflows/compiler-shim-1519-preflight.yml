@@ -2,6 +2,7 @@ name: Buck2 1519 compiler shim preflight
 on:
   push:
     branches: [ci/1519-compiler-path-refresh]
+  workflow_dispatch: {}
 permissions:
   contents: read
 jobs:
@@ -11,6 +12,7 @@ jobs:
       matrix:
         runner: [ubuntu-latest, macos-15, windows-latest]
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v6
         with:
@@ -28,3 +30,13 @@ jobs:
         run: |
           python --version
           python -B -m unittest discover -s prelude/rust/tools -p '*_test.py' -v
+      - name: Compile a C source through the shim
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          clang --version
+          probe_dir=$(mktemp -d)
+          mkdir "$probe_dir/build script"
+          printf 'int answer(void) { return 42; }\n' > "$probe_dir/build script/probe.c"
+          python -B prelude/rust/tools/from_any_dir.py --cwd "$probe_dir/build script" clang -c probe.c -o probe.o
+          test -s "$probe_dir/build script/probe.o"
