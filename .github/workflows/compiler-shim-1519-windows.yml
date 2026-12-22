@@ -1,0 +1,73 @@
+name: Buck2 1519 Windows shim check
+on:
+  push:
+    branches: [ci/1519-windows-check]
+permissions:
+  contents: read
+jobs:
+  shim:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 09a7bfe5c9bf20408b574695ac0459cb171e8037
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify candidate and baseline
+        shell: bash
+        run: |
+          git log -2 --format='%H %s'
+          test "$(git rev-parse HEAD)" = 09a7bfe5c9bf20408b574695ac0459cb171e8037
+          test "$(git rev-parse HEAD^)" = 93040510de38656a29357dbac66cfd81f36da0ab
+          git worktree add --detach ../buck2-1519-baseline HEAD^
+      - name: Verify compiler arguments and exit status
+        shell: bash
+        run: |
+          python --version
+          python -B - <<'PY'
+          import subprocess
+          import sys
+          import tempfile
+          from pathlib import Path
+
+          for checkout in (Path("../buck2-1519-baseline"), Path(".")):
+              script = (checkout / "prelude/rust/tools/from_any_dir.py").resolve()
+              with tempfile.TemporaryDirectory() as directory:
+                  workdir = Path(directory) / "build script"
+                  workdir.mkdir()
+                  command = [
+                      sys.executable, str(script), "--cwd", str(workdir),
+                      sys.executable, "-c", "import sys; print(sys.argv[1]); sys.exit(7)",
+                      "one argument",
+                  ]
+                  result = subprocess.run(command, capture_output=True, text=True)
+              assert result.returncode == 7, result
+              assert result.stdout == "one argument\n", result
+              print(f"{checkout}: preserved spaced argument and exit status")
+          PY
+          python -B -m unittest discover -s ../buck2-1519-baseline/prelude/rust/tools -p from_any_dir_test.py -v
+          python -B -m unittest discover -s prelude/rust/tools -p from_any_dir_test.py -v
+  wrapper-comparison:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 09a7bfe5c9bf20408b574695ac0459cb171e8037
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify candidate and baseline
+        id: verify
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = 09a7bfe5c9bf20408b574695ac0459cb171e8037
+          test "$(git rev-parse HEAD^)" = 93040510de38656a29357dbac66cfd81f36da0ab
+          git worktree add --detach ../buck2-1519-baseline HEAD^
+      - name: Run baseline rustc wrapper tests
+        shell: bash
+        run: python -B -m unittest discover -s ../buck2-1519-baseline/prelude/rust/tools -p rustc_action_test.py -v
+      - name: Run candidate rustc wrapper tests
+        if: ${{ !cancelled() && steps.verify.conclusion == 'success' }}
+        shell: bash
+        run: python -B -m unittest discover -s prelude/rust/tools -p rustc_action_test.py -v
