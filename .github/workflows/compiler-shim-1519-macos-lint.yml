@@ -1,0 +1,40 @@
+name: Buck2 1519 macOS lint retry
+on:
+  push:
+    branches: [ci/1519-macos-lint]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+jobs:
+  lint:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 09a7bfe5c9bf20408b574695ac0459cb171e8037
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify candidate and baseline
+        shell: bash
+        run: |
+          git log -2 --format='%H %s'
+          test "$(uname -m)" = arm64
+          test "$(git rev-parse HEAD)" = 09a7bfe5c9bf20408b574695ac0459cb171e8037
+          test "$(git rev-parse HEAD^)" = 93040510de38656a29357dbac66cfd81f36da0ab
+      - uses: ./.github/actions/setup_cargo_env
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: buck2-lint
+          cache-on-failure: true
+          save-if: false
+      - name: Run clippy
+        run: python3 test.py --ci --git --lint-only
+        shell: bash
+      - name: Run rustdoc
+        run: python3 test.py --ci --git --rustdoc-only
+        shell: bash
